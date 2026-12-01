@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.javaup.mapper.CoreMessageFailureMapper">
+  <insert id="observe" timeout="2">
+    INSERT INTO tb_core_message_failure(failure_key,order_id,trace_id,user_id,voucher_id,source_topic,source_group,message_id,payload,payload_hash,malformed,in_dlq,last_error)
+    VALUES(#{row.failureKey},#{row.orderId},#{row.traceId},#{row.userId},#{row.voucherId},#{row.sourceTopic},#{row.sourceGroup},#{row.messageId},#{row.payload},#{row.payloadHash},#{row.malformed},#{row.inDlq},#{row.lastError})
+    ON DUPLICATE KEY UPDATE payload_conflict=CASE WHEN payload_hash=VALUES(payload_hash) THEN payload_conflict ELSE 1 END,
+      in_dlq=CASE WHEN VALUES(in_dlq)=1 THEN 1 ELSE in_dlq END,message_id=VALUES(message_id),last_error=VALUES(last_error),
+      observations=observations+1,last_seen_at=CURRENT_TIMESTAMP(3)
+  </insert>
+  <select id="lock" resultType="org.javaup.recovery.MessageFailure" timeout="2">SELECT * FROM tb_core_message_failure WHERE id=#{id} FOR UPDATE</select>
+  <insert id="ensureCursor" timeout="2">INSERT INTO tb_core_reconcile_cursor(scan_key) VALUES(#{key}) ON DUPLICATE KEY UPDATE scan_key=scan_key</insert>
+  <update id="claimCursor" timeout="2">UPDATE tb_core_reconcile_cursor SET lease_token=#{token},lease_until=TIMESTAMPADD(SECOND,#{seconds},CURRENT_TIMESTAMP) WHERE scan_key=#{key} AND lease_until &lt;= CURRENT_TIMESTAMP</update>
+  <select id="cursor" resultType="org.javaup.reconciliation.ReconcileCursor" timeout="2">SELECT * FROM tb_core_reconcile_cursor WHERE scan_key=#{key}</select>
+  <update id="advanceCursor" timeout="2">UPDATE tb_core_reconcile_cursor SET last_id=#{next},updated_at=CURRENT_TIMESTAMP,last_error='' WHERE scan_key=#{key} AND lease_token=#{token} AND lease_until &gt; CURRENT_TIMESTAMP</update>
+  <update id="releaseCursor" timeout="2">UPDATE tb_core_reconcile_cursor SET lease_token='',lease_until=CURRENT_TIMESTAMP WHERE scan_key=#{key} AND lease_token=#{token}</update>
+</mapper>

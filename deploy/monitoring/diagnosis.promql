@@ -1,0 +1,14 @@
+# First delivery: SDK decode-to-callback wait, not pure executor queue time.
+histogram_quantile(0.95, sum by (le, instance, lane) (rate(seckill_core_consume_client_wait_duration_seconds_bucket{attempt="initial"}[5m])))
+
+# Transaction advisor includes begin, body, commit/rollback; child phases overlap it.
+histogram_quantile(0.95, sum by (le, instance, stage) (rate(seckill_core_consume_stage_duration_seconds_bucket{lane="normal"}[5m])))
+
+# Shared physical pool; includes all users of the pool, not only MQ callbacks.
+histogram_quantile(0.95, sum by (le, instance, pool) (rate(hikaricp_connections_acquire_seconds_bucket[5m])))
+hikaricp_connections_pending
+rate(hikaricp_connections_timeout_total[5m])
+
+# Correlate application phases with Broker lag instead of assuming more consumers always help.
+rocketmq_consumer_lag_latency{consumer_group=~"xyqg-core-.*"}
+rocketmq_consumer_lag_messages{consumer_group=~"xyqg-core-.*"}

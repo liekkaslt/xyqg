@@ -1,0 +1,47 @@
+rule_files:
+  - alerts.yml
+evaluation_interval: 1m
+tests:
+  - name: sustained broker lag triggers the application consumer alert
+    interval: 1m
+    input_series:
+      - series: 'rocketmq_consumer_lag_latency_milliseconds{job="xyqg-rocketmq",consumer_group="xyqg-core-order-consumer",topic="xyqg-core-orders"}'
+        values: '45000x5'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: XyqgConsumerLag
+        exp_alerts:
+          - exp_labels:
+              job: xyqg-rocketmq
+              consumer_group: xyqg-core-order-consumer
+              topic: xyqg-core-orders
+              severity: warning
+            exp_annotations:
+              summary: "消费组处理延迟持续超过 30 秒"
+  - name: the thirty second boundary does not trigger
+    interval: 1m
+    input_series:
+      - series: 'rocketmq_consumer_lag_latency_milliseconds{job="xyqg-rocketmq",consumer_group="xyqg-core-order-consumer"}'
+        values: '30000x5'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: XyqgConsumerLag
+        exp_alerts: []
+  - name: a short spike does not satisfy the two minute hold
+    interval: 1m
+    input_series:
+      - series: 'rocketmq_consumer_lag_latency_milliseconds{job="xyqg-rocketmq",consumer_group="xyqg-core-order-consumer"}'
+        values: '45000 1000x4'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: XyqgConsumerLag
+        exp_alerts: []
+  - name: another application group is not included
+    interval: 1m
+    input_series:
+      - series: 'rocketmq_consumer_lag_latency_milliseconds{job="xyqg-rocketmq",consumer_group="another-app"}'
+        values: '45000x5'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: XyqgConsumerLag
+        exp_alerts: []

@@ -1,0 +1,175 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.javaup.database.mapper.CoreSchemaMapper">
+  <sql id="columns">id,user_id,voucher_id,pay_type,status,reconciliation_status,create_time,pay_time,use_time,refund_time,update_time,trace_id</sql>
+  <sql id="engine"><if test="mysql"> ENGINE=InnoDB DEFAULT CHARSET=utf8mb4</if></sql>
+  <select id="recoveryRevision" resultType="string">SELECT state FROM tb_core_schema_revision WHERE name='recovery_v1'</select>
+  <insert id="beginRecoveryRevision">INSERT INTO tb_core_schema_revision(name,state) VALUES('recovery_v1','PREPARING') ON DUPLICATE KEY UPDATE name=name</insert>
+  <update id="finishRecoveryRevision">UPDATE tb_core_schema_revision SET state='READY' WHERE name='recovery_v1'</update>
+  <update id="createMessageFailure">
+    CREATE TABLE IF NOT EXISTS tb_core_message_failure(
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,failure_key VARCHAR(64) NOT NULL,order_id BIGINT,trace_id BIGINT,user_id BIGINT,voucher_id BIGINT,
+      source_topic VARCHAR(128) NOT NULL,source_group VARCHAR(128) NOT NULL,message_id VARCHAR(128) NOT NULL,
+      payload TEXT NOT NULL,payload_hash VARCHAR(64) NOT NULL,malformed TINYINT NOT NULL DEFAULT 0,payload_conflict TINYINT NOT NULL DEFAULT 0,
+      in_dlq TINYINT NOT NULL DEFAULT 0,last_error VARCHAR(512) NOT NULL,observations INT NOT NULL DEFAULT 1,
+      first_seen_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),last_seen_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+      UNIQUE KEY failure_identity(failure_key),INDEX failure_order(order_id,id),INDEX failure_activity(voucher_id,id),INDEX failure_dlq(in_dlq,id)
+    )<include refid="engine"/>
+  </update>
+  <update id="createReplayTask">
+    CREATE TABLE IF NOT EXISTS tb_core_replay_task(
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,failure_id BIGINT NOT NULL,order_id BIGINT NOT NULL,task_key VARCHAR(36) NOT NULL,
+      status VARCHAR(16) NOT NULL DEFAULT 'WAITING',paused TINYINT NOT NULL DEFAULT 0,attempts INT NOT NULL DEFAULT 0,
+      lease_token VARCHAR(36) NOT NULL DEFAULT '',lease_until TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+      next_run_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),delivery_status VARCHAR(16) NOT NULL DEFAULT 'NONE',message_id VARCHAR(128) NOT NULL DEFAULT '',
+      result VARCHAR(512) NOT NULL DEFAULT '',created_by BIGINT NOT NULL,last_operator BIGINT NOT NULL,
+      created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+      UNIQUE KEY replay_failure(failure_id),UNIQUE KEY replay_key(task_key),INDEX replay_run(status,next_run_at,lease_until,id),INDEX replay_order(order_id)
+    )<include refid="engine"/>
+  </update>
+  <select id="verifyRecovery" resultType="long">
+    SELECT f.id,f.failure_key,f.order_id,f.trace_id,f.user_id,f.voucher_id,f.source_topic,f.source_group,f.message_id,f.payload,f.payload_hash,f.malformed,
+      f.payload_conflict,f.in_dlq,f.last_error,f.observations,f.first_seen_at,f.last_seen_at,t.id,t.failure_id,t.order_id,t.task_key,t.status,t.paused,
+      t.attempts,t.lease_token,t.lease_until,t.next_run_at,t.delivery_status,t.message_id,t.result,t.created_by,t.last_operator,t.created_at,t.updated_at
+    FROM tb_core_message_failure f LEFT JOIN tb_core_replay_task t ON 1=0 WHERE 1=0
+  </select>
+  <select id="columnExists" resultType="long">SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=#{schema} AND LOWER(TABLE_NAME)=LOWER(#{table}) AND LOWER(COLUMN_NAME)=LOWER(#{column})</select>
+  <update id="createRevision">CREATE TABLE IF NOT EXISTS tb_core_schema_revision(name VARCHAR(40) PRIMARY KEY,state VARCHAR(16) NOT NULL)<include refid="engine"/></update>
+  <select id="reminderRevision" resultType="string">SELECT state FROM tb_core_schema_revision WHERE name='reminders_v1'</select>
+  <insert id="beginReminderRevision">INSERT INTO tb_core_schema_revision(name,state) VALUES('reminders_v1','PREPARING') ON DUPLICATE KEY UPDATE name=name</insert>
+  <update id="finishReminderRevision">UPDATE tb_core_schema_revision SET state='READY' WHERE name='reminders_v1'</update>
+  <update id="addSaleVersion">ALTER TABLE tb_seckill_voucher ADD COLUMN sale_version BIGINT NOT NULL DEFAULT 1</update>
+  <update id="createSubscription">
+    CREATE TABLE IF NOT EXISTS tb_activity_subscription(
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,voucher_id BIGINT NOT NULL,user_id BIGINT NOT NULL,active TINYINT NOT NULL DEFAULT 1,
+      created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),updated_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+      UNIQUE KEY subscription_user(voucher_id,user_id),INDEX subscription_page(voucher_id,id)
+    )<include refid="engine"/>
+  </update>
+  <update id="createReminderTask">
+    CREATE TABLE IF NOT EXISTS tb_activity_reminder_task(
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,voucher_id BIGINT NOT NULL,sale_version BIGINT NOT NULL,trigger_time TIMESTAMP(3) NOT NULL,
+      status VARCHAR(16) NOT NULL DEFAULT 'WAITING',plan_synced TINYINT NOT NULL DEFAULT 0,next_plan_sync_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+      send_status VARCHAR(16) NOT NULL DEFAULT 'PENDING',send_token VARCHAR(36) NOT NULL DEFAULT '',send_until TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+      next_send_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),send_attempts INT NOT NULL DEFAULT 0,
+      lease_token VARCHAR(36) NOT NULL DEFAULT '',lease_until TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+      next_run_at TIMESTAMP(3) NOT NULL,attempts INT NOT NULL DEFAULT 0,frozen TINYINT NOT NULL DEFAULT 0,
+      max_subscription_id BIGINT NOT NULL DEFAULT 0,last_subscription_id BIGINT NOT NULL DEFAULT 0,last_error VARCHAR(512) NOT NULL DEFAULT '',
+      created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+      UNIQUE KEY reminder_plan(voucher_id,sale_version),INDEX reminder_sync(plan_synced,next_plan_sync_at,id),
+      INDEX reminder_send(status,send_status,next_send_at,id),INDEX reminder_run(status,next_run_at,lease_until,id)
+    )<include refid="engine"/>
+  </update>
+  <update id="createNotice">
+    CREATE TABLE IF NOT EXISTS tb_activity_notice(
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,user_id BIGINT NOT NULL,voucher_id BIGINT NOT NULL,sale_version BIGINT NOT NULL,
+      title VARCHAR(255) NOT NULL,content VARCHAR(512) NOT NULL,is_read TINYINT NOT NULL DEFAULT 0,delivery_sequence BIGINT NOT NULL,
+      created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+      UNIQUE KEY notice_plan(voucher_id,user_id,sale_version),UNIQUE KEY notice_delivery(user_id,delivery_sequence),INDEX notice_user(user_id,id),INDEX notice_unread(user_id,is_read,id)
+    )<include refid="engine"/>
+  </update>
+  <update id="createNoticeCursor">CREATE TABLE IF NOT EXISTS tb_notice_user_cursor(user_id BIGINT PRIMARY KEY,delivery_sequence BIGINT NOT NULL DEFAULT 0)<include refid="engine"/></update>
+  <select id="verifyReminders" resultType="long">
+    SELECT t.id,t.voucher_id,t.sale_version,t.trigger_time,t.status,t.plan_synced,t.next_plan_sync_at,t.send_status,t.send_token,t.send_until,t.next_send_at,t.send_attempts,
+      t.lease_token,t.lease_until,t.next_run_at,t.attempts,t.frozen,t.max_subscription_id,t.last_subscription_id,t.last_error,
+      s.id,s.voucher_id,s.user_id,s.active,n.id,n.user_id,n.voucher_id,n.sale_version,n.title,n.content,n.is_read,n.delivery_sequence,n.created_at,v.sale_version,c.delivery_sequence
+    FROM tb_activity_reminder_task t LEFT JOIN tb_activity_subscription s ON 1=0 LEFT JOIN tb_activity_notice n ON 1=0
+      LEFT JOIN tb_seckill_voucher v ON 1=0 LEFT JOIN tb_notice_user_cursor c ON 1=0 WHERE 1=0
+  </select>
+  <select id="verifyProcess" resultType="java.lang.Long">SELECT order_id FROM tb_order_process WHERE 1=0</select>
+  <select id="verifyStock" resultType="java.lang.Integer">SELECT core_redis_initialized FROM tb_seckill_voucher WHERE 1=0</select>
+  <select id="verifyVersion" resultType="java.lang.Long">SELECT detail_version FROM tb_seckill_voucher WHERE 1=0</select>
+  <select id="verifyCacheTask" resultType="java.lang.Long">SELECT voucher_id FROM tb_activity_cache_task WHERE 1=0</select>
+  <select id="verifyOrder" resultType="org.javaup.orders.CoreVoucherOrder">
+    SELECT <include refid="columns"/> FROM ${table.name} WHERE 1=0
+  </select>
+  <select id="coreEngines" resultType="org.javaup.database.EngineInfo">
+    SELECT TABLE_NAME,ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=#{schema}
+    AND TABLE_NAME IN ('tb_order_process','tb_seckill_voucher')
+  </select>
+  <select id="exists" resultType="long">
+    SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=#{schema} AND LOWER(TABLE_NAME)=LOWER(#{table})
+  </select>
+  <select id="engine" resultType="java.lang.String">
+    SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=#{schema} AND TABLE_NAME=#{table}
+  </select>
+  <select id="acquireLock" resultType="java.lang.Integer">SELECT GET_LOCK(#{name},15)</select>
+  <select id="releaseLock" resultType="java.lang.Integer">SELECT RELEASE_LOCK(#{name})</select>
+  <update id="createCatalog">CREATE TABLE IF NOT EXISTS tb_order_month_catalog(month_key CHAR(6) PRIMARY KEY)<include refid="engine"/></update>
+  <update id="createCheckpoint">
+    CREATE TABLE IF NOT EXISTS tb_order_month_migration(id INT PRIMARY KEY,last_order_id BIGINT NOT NULL DEFAULT 0,
+      copied_rows BIGINT NOT NULL DEFAULT 0,status VARCHAR(16) NOT NULL)<include refid="engine"/>
+  </update>
+  <update id="createOrderTable">
+    CREATE TABLE IF NOT EXISTS ${table.name} (
+      id BIGINT PRIMARY KEY,user_id BIGINT NOT NULL,voucher_id BIGINT NOT NULL,
+      pay_type TINYINT NOT NULL DEFAULT 1,status TINYINT NOT NULL DEFAULT 1,reconciliation_status INT NOT NULL DEFAULT 1,
+      create_time TIMESTAMP(3) NOT NULL,pay_time TIMESTAMP NULL,use_time TIMESTAMP NULL,refund_time TIMESTAMP NULL,
+      update_time TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,trace_id BIGINT,
+      INDEX ${table.name}_user(user_id,id), INDEX ${table.name}_voucher(voucher_id,id))<include refid="engine"/>
+  </update>
+  <update id="createIndexTable">
+    CREATE TABLE IF NOT EXISTS ${table.name}(user_id BIGINT NOT NULL,order_id BIGINT NOT NULL,voucher_id BIGINT NOT NULL,
+      create_time TIMESTAMP(3) NOT NULL,PRIMARY KEY(user_id,order_id),INDEX ${table.name}_voucher(voucher_id,order_id))<include refid="engine"/>
+  </update>
+  <insert id="insertCheckpoint">INSERT INTO tb_order_month_migration(id,status) VALUES(1,'COPYING') ON DUPLICATE KEY UPDATE id=id</insert>
+  <update id="archiveOriginal">ALTER TABLE tb_voucher_order RENAME TO tb_voucher_order_legacy</update>
+  <select id="checkpoint" resultType="org.javaup.database.SchemaCheckpoint">SELECT * FROM tb_order_month_migration WHERE id=1</select>
+  <select id="invalidLegacyIds" resultType="long">SELECT COUNT(*) FROM tb_voucher_order_legacy WHERE id &lt;= 0</select>
+  <select id="legacyPage" resultType="org.javaup.orders.CoreVoucherOrder">
+    SELECT <include refid="columns"/> FROM tb_voucher_order_legacy WHERE id &gt; #{after} ORDER BY id LIMIT 200
+  </select>
+  <update id="advanceCheckpoint">UPDATE tb_order_month_migration SET last_order_id=#{last},copied_rows=copied_rows+#{count} WHERE id=1</update>
+  <select id="legacyCount" resultType="long">SELECT COUNT(*) FROM tb_voucher_order_legacy</select>
+  <update id="finishCheckpoint">UPDATE tb_order_month_migration SET status='DONE' WHERE id=1</update>
+  <insert id="insertOrder">
+    INSERT INTO ${table.name}(<include refid="columns"/>) VALUES(#{row.id},#{row.userId},#{row.voucherId},#{row.payType},
+      #{row.status},#{row.reconciliationStatus},#{row.createTime},#{row.payTime},#{row.useTime},#{row.refundTime},#{row.updateTime},#{row.traceId})
+  </insert>
+  <select id="findOrder" resultType="org.javaup.orders.CoreVoucherOrder">SELECT <include refid="columns"/> FROM ${table.name} WHERE id=#{id}</select>
+  <insert id="insertIndex">
+    INSERT INTO ${table.name}(user_id,order_id,voucher_id,create_time) VALUES(#{row.userId},#{row.id},#{row.voucherId},#{row.createTime})
+    ON DUPLICATE KEY UPDATE order_id=order_id
+  </insert>
+  <select id="findIndex" resultType="org.javaup.database.UserOrderIndexRow">
+    SELECT user_id,order_id,voucher_id,create_time FROM ${table.name} WHERE user_id=#{userId} AND order_id=#{orderId}
+  </select>
+  <select id="months" resultType="java.lang.String">SELECT month_key FROM tb_order_month_catalog ORDER BY month_key</select>
+  <select id="registered" resultType="long">SELECT COUNT(*) FROM tb_order_month_catalog WHERE month_key=#{month}</select>
+  <insert id="registerMonth">INSERT INTO tb_order_month_catalog(month_key) VALUES(#{month}) ON DUPLICATE KEY UPDATE month_key=month_key</insert>
+  <update id="createReconcileIssue">
+    CREATE TABLE IF NOT EXISTS tb_core_reconcile_issue (
+      id BIGINT AUTO_INCREMENT PRIMARY KEY,issue_key CHAR(64) NOT NULL UNIQUE,
+      voucher_id BIGINT NOT NULL,order_id BIGINT NOT NULL DEFAULT 0,trace_id BIGINT NOT NULL DEFAULT 0,user_id BIGINT NULL,
+      issue_type VARCHAR(40) NOT NULL,subject VARCHAR(128) NOT NULL DEFAULT '',status VARCHAR(16) NOT NULL DEFAULT 'PENDING',detail VARCHAR(512) NOT NULL,
+      attempts INT NOT NULL DEFAULT 0,lease_token VARCHAR(36) NOT NULL DEFAULT '',lease_until TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      next_attempt_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,first_seen_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      last_seen_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX reconcile_due(status,next_attempt_at,id),INDEX reconcile_lease(status,lease_until,id),INDEX reconcile_user(user_id,id)
+    )<include refid="engine"/>
+  </update>
+  <update id="createReconcileCursor">
+    CREATE TABLE IF NOT EXISTS tb_core_reconcile_cursor (
+      scan_key VARCHAR(32) PRIMARY KEY,resource_key VARCHAR(64) NOT NULL DEFAULT '',last_id BIGINT NOT NULL DEFAULT 0,
+      last_user_id BIGINT NOT NULL DEFAULT 0,redis_cursor VARCHAR(64) NOT NULL DEFAULT '0',pending_traces TEXT,
+      pending_next_cursor VARCHAR(64) NOT NULL DEFAULT '0',completed_cycles BIGINT NOT NULL DEFAULT 0,
+      lease_token VARCHAR(36) NOT NULL DEFAULT '',lease_until TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,last_error VARCHAR(512) NOT NULL DEFAULT ''
+    )<include refid="engine"/>
+  </update>
+  <select id="verifyReconcileIssue" resultType="java.lang.Long">
+    SELECT id,issue_key,voucher_id,order_id,trace_id,user_id,issue_type,subject,status,detail,attempts,
+      lease_token,lease_until,next_attempt_at,first_seen_at,last_seen_at,updated_at FROM tb_core_reconcile_issue WHERE 1=0
+  </select>
+  <select id="verifyReconcileCursor" resultType="java.lang.String">
+    SELECT scan_key,resource_key,last_id,last_user_id,redis_cursor,pending_traces,pending_next_cursor,
+      completed_cycles,lease_token,lease_until,updated_at,last_error FROM tb_core_reconcile_cursor WHERE 1=0
+  </select>
+  <select id="orderPage" resultType="org.javaup.orders.CoreVoucherOrder" timeout="2">
+    SELECT <include refid="columns"/> FROM ${table.name} WHERE id &gt; #{after} ORDER BY id LIMIT #{limit}
+  </select>
+  <select id="indexPage" resultType="org.javaup.database.UserOrderIndexRow" timeout="2">
+    SELECT user_id,order_id,voucher_id,create_time FROM ${table.name}
+    WHERE user_id &gt; #{user} OR (user_id=#{user} AND order_id &gt; #{order}) ORDER BY user_id,order_id LIMIT #{limit}
+  </select>
+</mapper>

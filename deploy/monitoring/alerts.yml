@@ -1,0 +1,49 @@
+groups:
+  - name: xyqg-core
+    rules:
+      - alert: XyqgApplicationMetricsUnavailable
+        expr: up{job="xyqg-core"} == 0
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "应用指标连续两分钟无法采集"
+      - alert: XyqgBrokerMetricsUnavailable
+        expr: up{job="xyqg-rocketmq"} == 0
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "RocketMQ 指标连续两分钟无法采集"
+      - alert: XyqgOrderConsumerRetries
+        expr: sum(rate(seckill_core_consume_total{result="retry",lane="normal"}[5m])) / clamp_min(sum(rate(seckill_core_consume_total{lane="normal"}[5m])), 0.01) > 0.1
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "正常下单消费重试比例持续超过 10%"
+      - alert: XyqgOrderConsumerLatency
+        expr: histogram_quantile(0.95, sum by (le) (rate(seckill_core_consume_duration_seconds_bucket{lane="normal"}[5m]))) > 1
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "正常下单消费 P95 持续超过一秒"
+      - alert: XyqgConsumerLag
+        expr: rocketmq_consumer_lag_latency_milliseconds{job="xyqg-rocketmq",consumer_group=~"xyqg-core-.*"} > 30000
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "消费组处理延迟持续超过 30 秒"
+      - alert: XyqgDeadLetterMessages
+        expr: sum(increase(rocketmq_send_to_dlq_messages_total{consumer_group=~"xyqg-core-.*"}[5m])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "近五分钟出现死信消息，请核对失败记录"
+      - alert: XyqgSettlementStillPending
+        expr: sum(increase(seckill_core_settlement_total{result="pending"}[5m])) > 10
+        for: 2m
+        labels: { severity: warning }
+        annotations:
+          summary: "库存结算多次失败，需要核对恢复进度"
+      - alert: XyqgDeadLetterArchiveGap
+        expr: sum(increase(seckill_core_dlq_retention_gap_total[5m])) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "死信归档发现保留范围缺口，请检查 Broker 历史"

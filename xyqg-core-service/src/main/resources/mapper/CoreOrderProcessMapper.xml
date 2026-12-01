@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.javaup.mapper.CoreOrderProcessMapper">
+  <insert id="insertPending">
+    INSERT INTO tb_order_process
+      (order_id,trace_id,user_id,voucher_id,status,release_status,reserved_at_ms,valid_until_ms)
+    VALUES(#{r.orderId},#{r.traceId},#{r.userId},#{r.voucherId},'PENDING','NONE',#{r.reservedAtMs},#{r.validUntilMs})
+    ON DUPLICATE KEY UPDATE order_id=order_id
+  </insert>
+  <select id="lockByOrderId" resultType="org.javaup.seckill.OrderProcess">
+    SELECT * FROM tb_order_process WHERE order_id=#{orderId} FOR UPDATE
+  </select>
+</mapper>

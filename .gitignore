@@ -1,0 +1,64 @@
+HELP.md
+target/
+!.mvn/wrapper/maven-wrapper.jar
+!**/src/main/**/target/
+!**/src/test/**/target/
+logs/
+
+**/dependency-reduced-pom.xml
+
+### STS ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+.DS_Store
+
+### IntelliJ IDEA ###
+.idea
+*.iws
+*.iml
+*.ipr
+*.log
+*.hprof
+.flattened-pom.xml
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+build/
+!**/src/main/**/build/
+!**/src/test/**/build/
+
+### VS Code ###
+.vscode/
+.vscode
+.qoder
+.cursor
+.trae
+.codex
+.claude
+.agents
+CLAUDE.md
+AGENTS.md
+.work/
+node_modules/
+
+document
+
+# Local connection secrets, generated files and personal artifacts
+/xyqg-core-service/src/main/resources/application.yml
+.local/
+__pycache__/
+*.pyc
+.env
+.env.*
+!.env.example
+/*.docx
+/resume_inspect.json
+/render_before/

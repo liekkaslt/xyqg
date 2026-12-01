@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.javaup.mapper.CoreStockMapper">
+  <resultMap id="stock" type="java.util.HashMap">
+    <result column="stock" property="stock" javaType="java.lang.Integer"/>
+    <result column="core_redis_initialized" property="core_redis_initialized" javaType="java.lang.Integer"/>
+  </resultMap>
+  <select id="lockStock" resultMap="stock">
+    SELECT stock,core_redis_initialized FROM tb_seckill_voucher WHERE voucher_id=#{voucherId} FOR UPDATE
+  </select>
+  <select id="voucherIds" resultType="java.lang.Long">
+    SELECT voucher_id FROM tb_seckill_voucher WHERE voucher_id &gt; #{after} ORDER BY voucher_id LIMIT #{limit}
+  </select>
+</mapper>

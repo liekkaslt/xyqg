@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.javaup.mapper.CoreActivityMapper">
+  <resultMap id="detail" type="org.javaup.activity.ActivityDetail">
+    <constructor>
+      <arg column="id" javaType="_long"/><arg column="shop_id" javaType="_long"/>
+      <arg column="title" javaType="java.lang.String"/><arg column="sub_title" javaType="java.lang.String"/>
+      <arg column="rules" javaType="java.lang.String"/><arg column="pay_value" javaType="_long"/>
+      <arg column="actual_value" javaType="_long"/><arg column="status" javaType="_int"/>
+      <arg column="begin_time" javaType="java.time.LocalDateTime"/><arg column="end_time" javaType="java.time.LocalDateTime"/>
+      <arg column="allowed_levels" javaType="java.lang.String"/><arg column="min_level" javaType="java.lang.Integer"/>
+      <arg column="detail_version" javaType="_long"/>
+    </constructor>
+  </resultMap>
+  <resultMap id="inventory" type="java.util.HashMap">
+    <result column="stock" property="stock" javaType="java.lang.Integer"/>
+    <result column="core_redis_initialized" property="core_redis_initialized" javaType="java.lang.Integer"/>
+  </resultMap>
+  <resultMap id="task" type="org.javaup.activity.ActivityRepository$Task">
+    <constructor><arg column="voucher_id" javaType="_long"/><arg column="detail_version" javaType="_long"/>
+      <arg column="task_type" javaType="java.lang.String"/><arg column="attempts" javaType="_int"/></constructor>
+  </resultMap>
+  <select id="findDetail" resultMap="detail" timeout="2">
+    SELECT v.id,v.shop_id,v.title,v.sub_title,v.rules,v.pay_value,v.actual_value,v.status,
+      s.begin_time,s.end_time,s.allowed_levels,s.min_level,s.detail_version
+    FROM tb_voucher v JOIN tb_seckill_voucher s ON s.voucher_id=v.id WHERE v.id=#{id}
+  </select>
+  <select id="inventory" resultMap="inventory" timeout="2">
+    SELECT stock,core_redis_initialized FROM tb_seckill_voucher WHERE voucher_id=#{id}
+  </select>
+  <select id="ids" resultType="java.lang.Long" timeout="2">
+    SELECT voucher_id FROM tb_seckill_voucher WHERE voucher_id &gt; #{after} ORDER BY voucher_id LIMIT #{limit}
+  </select>
+  <insert id="addTask" timeout="2">
+    INSERT INTO tb_activity_cache_task(voucher_id,detail_version,task_type) VALUES(#{id},#{version},#{type})
+  </insert>
+  <select id="tasks" resultMap="task" timeout="2">
+    SELECT voucher_id,detail_version,task_type,attempts FROM tb_activity_cache_task
+    WHERE status='PENDING' AND next_attempt_at &lt;= CURRENT_TIMESTAMP
+    ORDER BY next_attempt_at,voucher_id,detail_version LIMIT #{limit}
+  </select>
+  <update id="complete" timeout="2">
+    UPDATE tb_activity_cache_task SET status='DONE',updated_at=CURRENT_TIMESTAMP
+    WHERE voucher_id=#{task.id} AND detail_version=#{task.version} AND task_type=#{task.type}
+  </update>
+  <update id="retry" timeout="2">
+    UPDATE tb_activity_cache_task SET attempts=attempts+1,next_attempt_at=#{nextAttempt},updated_at=CURRENT_TIMESTAMP
+    WHERE voucher_id=#{task.id} AND detail_version=#{task.version} AND task_type=#{task.type} AND status='PENDING'
+  </update>
+  <insert id="insertVoucher" timeout="2">
+    INSERT INTO tb_voucher(id,shop_id,title,sub_title,rules,pay_value,actual_value,type,status)
+    VALUES(#{id},#{p.shopId},#{p.title},#{p.subTitle},#{p.rules},#{p.payValue},#{p.actualValue},1,1)
+  </insert>
+  <insert id="insertSeckill" timeout="2">
+    INSERT INTO tb_seckill_voucher(id,voucher_id,init_stock,stock,begin_time,end_time,allowed_levels,min_level,detail_version)
+    VALUES(#{id},#{id},#{p.stock},#{p.stock},#{p.beginTime},#{p.endTime},#{p.allowedLevels},#{p.minLevel},1)
+  </insert>
+  <select id="lockVersion" resultType="java.lang.Long" timeout="2">
+    SELECT detail_version FROM tb_seckill_voucher WHERE voucher_id=#{id} FOR UPDATE
+  </select>
+  <update id="editVoucher" timeout="2">
+    UPDATE tb_voucher SET title=#{p.title},sub_title=#{p.subTitle},rules=#{p.rules},pay_value=#{p.payValue},
+      actual_value=#{p.actualValue},update_time=CURRENT_TIMESTAMP WHERE id=#{id}
+  </update>
+  <update id="incrementVersion" timeout="2">
+    UPDATE tb_seckill_voucher SET detail_version=detail_version+1,update_time=CURRENT_TIMESTAMP WHERE voucher_id=#{id}
+  </update>
+</mapper>

@@ -1,0 +1,8 @@
+.core-result-dialog {
+  width: 420px;
+  max-width: calc(100vw - 32px);
+}
+.core-result-dialog .el-message-box__message p {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}

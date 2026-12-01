@@ -1,0 +1,11 @@
+import request from '@/utils/request'
+export const getReminder = id => request.get(`/reminders/${id}`)
+export const subscribeReminder = id => request.post(`/reminders/${id}`)
+export const cancelReminder = id => request.delete(`/reminders/${id}`)
+export const getNoticeSummary = () => request.get('/notices/summary')
+export const getNotices = params => request.get('/notices', { params })
+export const readNotice = id => request.post(`/notices/${id}/read`)
+export const getMaintenancePermission = () => request.get('/activity-admin/permissions')
+export const getSalePlan = id => request.get(`/activity-admin/${id}/sale-plan`)
+export const changeSalePlan = (id, data) => request.put(`/activity-admin/${id}/sale-plan`, data)
+export const publishActivity = data => request.post('/activity-admin', data)

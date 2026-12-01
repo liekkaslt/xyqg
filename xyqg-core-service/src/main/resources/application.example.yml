@@ -1,0 +1,83 @@
+# Copy to application.yml before building or starting. Keep personal values in that ignored file.
+xyqg:
+  middleware-host: "${XYQG_MIDDLEWARE_HOST:127.0.0.1}"
+server:
+  port: 8085
+spring:
+  config:
+    import: "optional:file:./.work/monitoring/metrics.properties"
+  profiles:
+    active: core
+  application:
+    name: xyqg
+  main:
+    allow-bean-definition-overriding: true
+    allow-circular-references: true
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${xyqg.middleware-host}:${XYQG_MYSQL_PORT:3306}/${XYQG_MYSQL_DATABASE:xyqg_core}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8
+    username: "${XYQG_MYSQL_USERNAME:root}"
+    password: "${XYQG_MYSQL_PASSWORD:CHANGE_ME}"
+  data:
+    redis:
+      database: ${XYQG_REDIS_DATABASE:0}
+      host: "${xyqg.middleware-host}"
+      port: ${XYQG_REDIS_PORT:6379}
+      password: "${XYQG_REDIS_PASSWORD:}"
+  mvc:
+    pathmatch:
+      matching-strategy: ant_path_matcher
+    servlet:
+      load-on-startup: 1
+  jackson:
+    default-property-inclusion: non_null # JSON处理时忽略非空字段
+    time-zone: GMT+8
+    date-format: yyyy-MM-dd HH:mm:ss
+    generator:
+      WRITE_NUMBERS_AS_STRINGS: true
+mybatis-plus:
+  type-aliases-package: org.javaup.entity # 别名扫描包
+  configuration:
+    log-impl: org.apache.ibatis.logging.slf4j.Slf4jImpl
+    local-cache-scope: statement
+logging:
+  level:
+    org.javaup: info
+    AUDIT: INFO
+  pattern:
+    dateformat: mm:ss.SSS
+bloom-filter:
+  filters:
+    shop:
+      name: shop-id-bloom
+      expected-insertions: 50000
+      false-probability: 0.01
+    voucher:
+      name: voucher-id-bloom
+      expected-insertions: 100000
+      false-probability: 0.01
+management:
+  endpoints:
+    web:
+      exposure:
+        include: "prometheus,health,info"
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+seckill:
+  recovery:
+    nameserver: "${xyqg.middleware-host}:${XYQG_ROCKETMQ_NAMESERVER_PORT:9876}"
+  core:
+    endpoints: "${xyqg.middleware-host}:${XYQG_ROCKETMQ_PROXY_PORT:8081}"
+activity:
+  cache:
+    # Add your own login user ID only in the ignored application.yml to enable maintenance pages.
+    manager-user-ids: []
+    hotkey:
+      workers:
+        - "${xyqg.middleware-host}:${XYQG_HOTKEY_PORT:11111}"
+orders:
+  monthly:
+    # Must refer to the same physical database as spring.datasource.url.
+    schema: "${XYQG_MYSQL_DATABASE:xyqg_core}"

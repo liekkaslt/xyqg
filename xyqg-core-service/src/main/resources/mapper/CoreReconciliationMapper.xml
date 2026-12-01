@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.javaup.mapper.CoreReconciliationMapper">
+  <insert id="observe" timeout="2">
+    INSERT INTO tb_core_reconcile_issue(issue_key,voucher_id,order_id,trace_id,user_id,issue_type,subject,detail)
+    VALUES(#{row.issueKey},#{row.voucherId},#{row.orderId},#{row.traceId},#{row.userId},#{row.issueType},#{row.subject},#{row.detail})
+    ON DUPLICATE KEY UPDATE
+      detail=VALUES(detail),last_seen_at=CURRENT_TIMESTAMP,
+      next_attempt_at=CASE WHEN status='RESOLVED' THEN CURRENT_TIMESTAMP ELSE next_attempt_at END,
+      attempts=CASE WHEN status='RESOLVED' THEN 0 ELSE attempts END,
+      status=CASE WHEN status='RESOLVED' THEN 'PENDING' ELSE status END,
+      updated_at=CURRENT_TIMESTAMP
+  </insert>
+  <update id="claimIssue" timeout="2">
+    UPDATE tb_core_reconcile_issue SET status='PROCESSING',lease_token=#{token},
+      lease_until=TIMESTAMPADD(SECOND,#{seconds},CURRENT_TIMESTAMP),attempts=attempts+1,updated_at=CURRENT_TIMESTAMP
+    WHERE id=#{id} AND ((status IN ('PENDING','RETRY','MANUAL') AND next_attempt_at &lt;= CURRENT_TIMESTAMP)
+      OR (status='PROCESSING' AND lease_until &lt;= CURRENT_TIMESTAMP))
+  </update>
+  <update id="finishIssue" timeout="2">
+    UPDATE tb_core_reconcile_issue SET status=#{status},detail=#{detail},lease_token='',lease_until=CURRENT_TIMESTAMP,
+      next_attempt_at=TIMESTAMPADD(SECOND,#{seconds},CURRENT_TIMESTAMP),updated_at=CURRENT_TIMESTAMP
+    WHERE id=#{id} AND status='PROCESSING' AND lease_token=#{token} AND lease_until &gt; CURRENT_TIMESTAMP
+  </update>
+  <insert id="ensureCursor" timeout="2">
+    INSERT INTO tb_core_reconcile_cursor(scan_key) VALUES(#{key}) ON DUPLICATE KEY UPDATE scan_key=scan_key
+  </insert>
+  <update id="claimCursor" timeout="2">
+    UPDATE tb_core_reconcile_cursor SET lease_token=#{token},lease_until=TIMESTAMPADD(SECOND,#{seconds},CURRENT_TIMESTAMP)
+    WHERE scan_key=#{key} AND lease_until &lt;= CURRENT_TIMESTAMP
+  </update>
+  <update id="saveCursor" timeout="2">
+    UPDATE tb_core_reconcile_cursor SET resource_key=#{row.resourceKey},last_id=#{row.lastId},last_user_id=#{row.lastUserId},
+      redis_cursor=#{row.redisCursor},pending_traces=#{row.pendingTraces},pending_next_cursor=#{row.pendingNextCursor},
+      completed_cycles=#{row.completedCycles},last_error=#{row.lastError},updated_at=CURRENT_TIMESTAMP
+    WHERE scan_key=#{row.scanKey} AND lease_token=#{row.leaseToken} AND lease_until &gt; CURRENT_TIMESTAMP
+  </update>
+  <update id="releaseCursor" timeout="2">
+    UPDATE tb_core_reconcile_cursor SET lease_token='',lease_until=CURRENT_TIMESTAMP
+    WHERE scan_key=#{key} AND lease_token=#{token}
+  </update>
+  <select id="stock" resultType="org.javaup.mapper.CoreReconciliationMapper$StockRow" timeout="2">
+    SELECT voucher_id,stock,core_redis_initialized FROM tb_seckill_voucher WHERE voucher_id=#{id}
+  </select>
+</mapper>

@@ -1,0 +1,118 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.javaup.mapper.ReminderMapper">
+  <select id="serverTime" resultType="java.time.LocalDateTime">SELECT CURRENT_TIMESTAMP(3)</select>
+  <sql id="plan">
+    SELECT s.voucher_id,s.sale_version,s.detail_version,s.begin_time,s.end_time,v.status,v.title,CURRENT_TIMESTAMP(3) AS server_time
+    FROM tb_seckill_voucher s JOIN tb_voucher v ON v.id=s.voucher_id WHERE s.voucher_id=#{id}
+  </sql>
+  <select id="plan" resultType="org.javaup.reminder.SalePlan" timeout="2"><include refid="plan"/></select>
+  <select id="lockPlan" resultType="org.javaup.reminder.SalePlan" timeout="2">
+    <include refid="plan"/><choose><when test="shared and mysql"> FOR SHARE</when><otherwise> FOR UPDATE</otherwise></choose>
+  </select>
+  <insert id="ensureTask" timeout="2">
+    INSERT INTO tb_activity_reminder_task(voucher_id,sale_version,trigger_time,next_run_at)
+    SELECT voucher_id,sale_version,begin_time,begin_time FROM tb_seckill_voucher WHERE voucher_id=#{id}
+    ON DUPLICATE KEY UPDATE voucher_id=tb_activity_reminder_task.voucher_id
+  </insert>
+  <update id="markPlanSynced" timeout="2">
+    UPDATE tb_activity_reminder_task SET plan_synced=1 WHERE voucher_id=#{id} AND sale_version &lt;=#{version} AND plan_synced=0
+  </update>
+  <update id="retryPlan" timeout="2">UPDATE tb_activity_reminder_task SET next_plan_sync_at=TIMESTAMPADD(SECOND,5,CURRENT_TIMESTAMP(3)),last_error=#{error} WHERE voucher_id=#{id} AND plan_synced=0</update>
+  <update id="obsolete" timeout="2">
+    UPDATE tb_activity_reminder_task SET status='OBSOLETE',lease_token='',lease_until=CURRENT_TIMESTAMP(3)
+    WHERE voucher_id=#{id} AND sale_version &lt;&gt; #{version} AND status NOT IN ('DONE','OBSOLETE')
+  </update>
+  <update id="reschedule" timeout="2">
+    UPDATE tb_seckill_voucher SET begin_time=#{begin},end_time=#{end},sale_version=sale_version+1,
+      detail_version=detail_version+1,update_time=CURRENT_TIMESTAMP
+    WHERE voucher_id=#{id} AND sale_version=#{version}
+  </update>
+  <insert id="subscribe" timeout="2">
+    INSERT INTO tb_activity_subscription(voucher_id,user_id,active) VALUES(#{id},#{user},#{active})
+    ON DUPLICATE KEY UPDATE active=#{active},updated_at=CURRENT_TIMESTAMP(3)
+  </insert>
+  <select id="subscribed" resultType="boolean" timeout="2">
+    SELECT COUNT(*) &gt; 0 FROM tb_activity_subscription WHERE voucher_id=#{id} AND user_id=#{user} AND active=1
+  </select>
+  <select id="maximumSubscription" resultType="long" timeout="2">
+    SELECT COALESCE(MAX(id),0) FROM tb_activity_subscription WHERE voucher_id=#{id}
+  </select>
+  <resultMap id="subscriber" type="org.javaup.mapper.ReminderMapper$Subscriber">
+    <constructor><arg column="id" javaType="_long"/><arg column="user_id" javaType="_long"/></constructor>
+  </resultMap>
+  <select id="subscribers" resultMap="subscriber" timeout="2">
+    SELECT id,user_id FROM tb_activity_subscription
+    WHERE voucher_id=#{id} AND id &gt; #{after} AND id &lt;= #{maximum} AND active=1 ORDER BY id LIMIT #{limit}
+  </select>
+  <select id="lockTask" resultType="org.javaup.reminder.ReminderTask" timeout="2">
+    SELECT * FROM tb_activity_reminder_task WHERE id=#{id} FOR UPDATE
+  </select>
+  <select id="unsyncedPlans" resultType="long" timeout="2">
+    SELECT voucher_id FROM tb_activity_reminder_task WHERE plan_synced=0 AND next_plan_sync_at &lt;= CURRENT_TIMESTAMP(3) ORDER BY next_plan_sync_at,id LIMIT #{limit}
+  </select>
+  <select id="sendable" resultType="long" timeout="2">
+    SELECT id FROM tb_activity_reminder_task WHERE status='WAITING' AND plan_synced=1 AND send_status='PENDING'
+      AND next_send_at &lt;= CURRENT_TIMESTAMP(3) AND send_until &lt;= CURRENT_TIMESTAMP(3)
+      AND trigger_time &gt; CURRENT_TIMESTAMP(3) AND trigger_time &lt;= TIMESTAMPADD(SECOND,#{window},CURRENT_TIMESTAMP(3))
+    ORDER BY next_send_at,id LIMIT #{limit}
+  </select>
+  <update id="claimSend" timeout="2">
+    UPDATE tb_activity_reminder_task SET send_token=#{token},send_until=TIMESTAMPADD(SECOND,#{seconds},CURRENT_TIMESTAMP(3)),send_attempts=send_attempts+1
+    WHERE id=#{id} AND status='WAITING' AND plan_synced=1 AND send_status='PENDING' AND send_until &lt;= CURRENT_TIMESTAMP(3)
+      AND next_send_at &lt;= CURRENT_TIMESTAMP(3) AND trigger_time &gt; CURRENT_TIMESTAMP(3)
+  </update>
+  <update id="sent" timeout="2">
+    UPDATE tb_activity_reminder_task SET send_status='SENT',send_token='',send_until=CURRENT_TIMESTAMP(3),last_error=''
+    WHERE id=#{id} AND send_token=#{token} AND send_until &gt; CURRENT_TIMESTAMP(3)
+  </update>
+  <update id="retrySend" timeout="2">
+    UPDATE tb_activity_reminder_task SET send_token='',send_until=CURRENT_TIMESTAMP(3),last_error=#{error},
+      next_send_at=TIMESTAMPADD(SECOND,#{delay},CURRENT_TIMESTAMP(3)) WHERE id=#{id} AND send_token=#{token}
+  </update>
+  <update id="wake" timeout="2">
+    UPDATE tb_activity_reminder_task SET status='READY' WHERE id=#{id} AND status='WAITING' AND trigger_time &lt;= CURRENT_TIMESTAMP(3)
+  </update>
+  <select id="runnable" resultType="long" timeout="2">
+    SELECT id FROM tb_activity_reminder_task WHERE status IN ('WAITING','READY','RUNNING') AND plan_synced=1
+      AND trigger_time &lt;= CURRENT_TIMESTAMP(3) AND next_run_at &lt;= CURRENT_TIMESTAMP(3) AND lease_until &lt;= CURRENT_TIMESTAMP(3)
+    ORDER BY next_run_at,id LIMIT #{limit}
+  </select>
+  <update id="claimRun" timeout="2">
+    UPDATE tb_activity_reminder_task SET status='RUNNING',lease_token=#{token},lease_until=TIMESTAMPADD(SECOND,#{seconds},CURRENT_TIMESTAMP(3)),attempts=attempts+1
+    WHERE id=#{id} AND status IN ('WAITING','READY','RUNNING') AND plan_synced=1 AND trigger_time &lt;= CURRENT_TIMESTAMP(3)
+      AND next_run_at &lt;= CURRENT_TIMESTAMP(3) AND lease_until &lt;= CURRENT_TIMESTAMP(3)
+  </update>
+  <update id="freeze" timeout="2">
+    UPDATE tb_activity_reminder_task SET frozen=1,max_subscription_id=#{maximum}
+    WHERE id=#{id} AND lease_token=#{token} AND lease_until &gt; CURRENT_TIMESTAMP(3)
+  </update>
+  <update id="advance" timeout="2">
+    UPDATE tb_activity_reminder_task SET last_subscription_id=#{after},status=<choose><when test="done">'DONE'</when><otherwise>'READY'</otherwise></choose>,
+      lease_token='',lease_until=CURRENT_TIMESTAMP(3),next_run_at=CURRENT_TIMESTAMP(3),last_error=''
+    WHERE id=#{id} AND status='RUNNING' AND lease_token=#{token} AND lease_until &gt; CURRENT_TIMESTAMP(3)
+  </update>
+  <update id="retryRun" timeout="2">
+    UPDATE tb_activity_reminder_task SET status='READY',lease_token='',lease_until=CURRENT_TIMESTAMP(3),last_error=#{error},
+      next_run_at=TIMESTAMPADD(SECOND,5,CURRENT_TIMESTAMP(3)) WHERE id=#{id} AND lease_token=#{token}
+  </update>
+  <update id="finishObsolete" timeout="2">
+    UPDATE tb_activity_reminder_task SET status='OBSOLETE',lease_token='',lease_until=CURRENT_TIMESTAMP(3) WHERE id=#{id} AND status &lt;&gt; 'DONE'
+  </update>
+  <insert id="insertNotices" timeout="3">
+    INSERT INTO tb_activity_notice(user_id,voucher_id,sale_version,title,content,delivery_sequence)
+    SELECT c.user_id,#{plan.voucherId},#{plan.saleVersion},#{plan.title},'你订阅的活动已开售，点击查看实时库存和领取条件',c.delivery_sequence
+    FROM tb_notice_user_cursor c WHERE c.user_id IN <foreach collection="users" item="u" open="(" close=")" separator=",">#{u}</foreach>
+      AND NOT EXISTS(SELECT 1 FROM tb_activity_notice n WHERE n.user_id=c.user_id AND n.voucher_id=#{plan.voucherId} AND n.sale_version=#{plan.saleVersion})
+    ON DUPLICATE KEY UPDATE id=tb_activity_notice.id
+  </insert>
+  <insert id="ensureNoticeUsers" timeout="3">
+    INSERT INTO tb_notice_user_cursor(user_id) VALUES <foreach collection="users" item="u" separator=",">(#{u})</foreach>
+    ON DUPLICATE KEY UPDATE user_id=tb_notice_user_cursor.user_id
+  </insert>
+  <update id="advanceNoticeSequences" timeout="3">
+    UPDATE tb_notice_user_cursor c SET delivery_sequence=delivery_sequence+1
+    WHERE c.user_id IN <foreach collection="users" item="u" open="(" close=")" separator=",">#{u}</foreach>
+      AND NOT EXISTS(SELECT 1 FROM tb_activity_notice n WHERE n.user_id=c.user_id AND n.voucher_id=#{plan.voucherId} AND n.sale_version=#{plan.saleVersion})
+  </update>
+</mapper>

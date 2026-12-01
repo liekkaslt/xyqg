@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.javaup.mapper.CoreUserOrderIndexMapper">
+  <select id="findRow" resultType="org.javaup.database.UserOrderIndexRow" timeout="2">
+    SELECT user_id,order_id,voucher_id,create_time FROM tb_user_order_index WHERE user_id=#{userId} AND order_id=#{orderId}
+  </select>
+  <insert id="insertIfAbsent" timeout="2">
+    INSERT INTO tb_user_order_index(user_id,order_id,voucher_id,create_time)
+    VALUES(#{userId},#{orderId},#{voucherId},#{createTime}) ON DUPLICATE KEY UPDATE order_id=order_id
+  </insert>
+  <insert id="insert">
+    INSERT INTO tb_user_order_index(user_id,order_id,voucher_id,create_time)
+    VALUES(#{userId},#{orderId},#{voucherId},#{createTime})
+  </insert>
+  <select id="pageIds" resultType="java.lang.Long">
+    SELECT order_id FROM tb_user_order_index WHERE user_id=#{userId}
+    <if test="low != null">AND order_id &gt;= #{low} AND order_id &lt; #{high}</if>
+    <if test="before != null">AND order_id &lt; #{before}</if>
+    ORDER BY order_id DESC LIMIT #{limit}
+  </select>
+  <select id="countForUserOrder" resultType="long">
+    SELECT COUNT(*) FROM tb_user_order_index WHERE user_id=#{userId} AND order_id=#{orderId}
+  </select>
+  <select id="findByVoucher" resultType="java.lang.Long">
+    SELECT order_id FROM tb_user_order_index WHERE voucher_id=#{voucherId} LIMIT 1
+  </select>
+</mapper>

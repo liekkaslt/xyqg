@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.javaup.mapper.CoreReplayTaskMapper">
+  <insert id="ensure" timeout="2">INSERT INTO tb_core_replay_task(failure_id,order_id,task_key,created_by,last_operator) VALUES(#{failure},#{order},#{key},#{actor},#{actor}) ON DUPLICATE KEY UPDATE failure_id=failure_id</insert>
+  <select id="byFailure" resultType="org.javaup.recovery.ReplayTask" timeout="2">SELECT * FROM tb_core_replay_task WHERE failure_id=#{failure}</select>
+  <select id="byKey" resultType="org.javaup.recovery.ReplayTask" timeout="2">SELECT * FROM tb_core_replay_task WHERE task_key=#{key}</select>
+  <select id="runnable" resultType="long" timeout="2">
+    SELECT id FROM tb_core_replay_task WHERE status IN ('WAITING','RETRY','VERIFYING')
+      AND next_run_at &lt;= CURRENT_TIMESTAMP(3) AND lease_until &lt;= CURRENT_TIMESTAMP(3) ORDER BY next_run_at,id LIMIT #{limit}
+  </select>
+  <update id="claim" timeout="2">UPDATE tb_core_replay_task SET lease_token=#{token},lease_until=TIMESTAMPADD(SECOND,#{seconds},CURRENT_TIMESTAMP(3))
+    WHERE id=#{id} AND status IN ('WAITING','RETRY','VERIFYING') AND next_run_at &lt;= CURRENT_TIMESTAMP(3) AND lease_until &lt;= CURRENT_TIMESTAMP(3)</update>
+  <update id="attempt" timeout="2">UPDATE tb_core_replay_task SET attempts=attempts+1,delivery_status='UNKNOWN',updated_at=CURRENT_TIMESTAMP(3)
+    WHERE id=#{id} AND lease_token=#{token} AND lease_until &gt; CURRENT_TIMESTAMP(3) AND paused=0</update>
+  <update id="finish" timeout="2">
+    UPDATE tb_core_replay_task SET status=#{status},delivery_status=#{delivery},message_id=#{message},result=#{result},
+      lease_token='',lease_until=CURRENT_TIMESTAMP(3),next_run_at=TIMESTAMPADD(MICROSECOND,#{delay}*1000,CURRENT_TIMESTAMP(3)),updated_at=CURRENT_TIMESTAMP(3)
+    WHERE id=#{id} AND lease_token=#{token} AND lease_until &gt; CURRENT_TIMESTAMP(3)
+  </update>
+  <update id="pause" timeout="2">UPDATE tb_core_replay_task SET paused=#{paused},last_operator=#{actor},updated_at=CURRENT_TIMESTAMP(3),next_run_at=CURRENT_TIMESTAMP(3)
+    WHERE id=#{id} AND status IN ('WAITING','RETRY','VERIFYING')</update>
+  <select id="owned" resultType="int" timeout="2">SELECT COUNT(*) FROM tb_core_replay_task WHERE id=#{id} AND lease_token=#{token} AND lease_until &gt; CURRENT_TIMESTAMP(3) AND paused=0</select>
+  <select id="managed" resultType="int" timeout="2">SELECT COUNT(*) FROM tb_core_replay_task WHERE order_id=#{order} AND status IN ('WAITING','RETRY','VERIFYING','MANUAL')</select>
+</mapper>

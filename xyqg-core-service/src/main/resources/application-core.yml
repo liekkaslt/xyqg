@@ -1,0 +1,131 @@
+# Core behavior is enabled by default. Connection settings are in application.yml.
+spring:
+  autoconfigure:
+    exclude: org.springframework.boot.autoconfigure.quartz.QuartzAutoConfiguration
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 11MB
+  data:
+    redis:
+      timeout: 1s
+      connect-timeout: 1s
+  task:
+    scheduling:
+      pool:
+        size: 2
+prefix:
+  distinction:
+    name: "${xyqg.runtime.redis-key-prefix:xyqg-core}"
+seckill:
+  core:
+    enabled: true
+    redis-prefix: "${xyqg.runtime.seckill-prefix:xyqg-core}"
+    topic: "${xyqg.runtime.orders-topic:xyqg-core-orders}"
+    consumer-group: "${xyqg.runtime.orders-group:xyqg-core-order-consumer}"
+    reservation-seconds: 120
+    resend-millis: 10000
+    recovery-batch-size: 50
+  access:
+    token:
+      enabled: true
+      ttl-seconds: 30
+  recovery:
+    enabled: true
+    dlq-enabled: true
+    replay-topic: "${xyqg.runtime.replay-topic:xyqg-core-orders-replay}"
+    replay-consumer-group: "${xyqg.runtime.replay-group:xyqg-core-replay-consumer}"
+    dlq-reader-group: "${xyqg.runtime.dlq-reader-group:xyqg-core-dlq-reader}"
+    batch-size: 10
+    lease-seconds: 30
+    max-attempts: 3
+    shared-qps: 2
+    cooldown-millis: 10000
+    retry-millis: 3000
+    metrics-token: "${XYQG_METRICS_TOKEN:${xyqg.monitoring.token:}}"
+  reconciliation:
+    enabled: true
+    delay-millis: 10000
+    batch-size: 25
+    lease-seconds: 120
+  waitlist:
+    enabled: true
+    capacity: 1000
+    allocation-batch-size: 5
+    recovery-delay-millis: 1000
+  reminder:
+    enabled: true
+    topic: "${xyqg.runtime.reminder-topic:xyqg-core-reminders}"
+    consumer-group: "${xyqg.runtime.reminder-group:xyqg-core-reminder-consumer}"
+    batch-size: 200
+    lease-seconds: 30
+    send-window-seconds: 3600
+    max-connections: 256
+    connections-per-user: 3
+rate-limit:
+  enable-sliding-window: false
+  enable-penalty: true
+  activity-window-millis: 1000
+  activity-max-attempts: 200
+  user-window-millis: 10000
+  user-max-attempts: 5
+  ip-window-millis: 1000
+  ip-max-attempts: 20
+  trust-proxy-headers: false
+
+management:
+  metrics:
+    distribution:
+      percentiles-histogram:
+        seckill.core.consume.duration: true
+        seckill.core.send.duration: true
+        seckill.core.replay.send.duration: true
+        seckill.core.consume.stage.duration: true
+        seckill.core.consume.client.wait.duration: true
+        hikaricp.connections.acquire: true
+      minimum-expected-value:
+        seckill.core.consume.stage.duration: 1ms
+        seckill.core.consume.client.wait.duration: 1ms
+        hikaricp.connections.acquire: 1ms
+      maximum-expected-value:
+        seckill.core.consume.stage.duration: 30s
+        seckill.core.consume.client.wait.duration: 5m
+        hikaricp.connections.acquire: 30s
+      slo:
+        seckill.core.consume.duration: 50ms,100ms,500ms,1s,2s
+        seckill.core.consume.stage.duration: 5ms,10ms,25ms,50ms,100ms,250ms,500ms,1s,2s,5s
+        hikaricp.connections.acquire: 5ms,10ms,25ms,50ms,100ms,250ms,500ms,1s,5s
+
+activity:
+  cache:
+    prefix: "${xyqg.runtime.activity-cache-prefix:xyqg-core:activity-cache}"
+    local-ttl-millis: 10000
+    redis-ttl-seconds: 300
+    redis-jitter-seconds: 60
+    null-ttl-seconds: 30
+    wait-millis: 80
+    loader-threads: 4
+    loader-queue-capacity: 128
+    # Metadata and inventory share this per-instance MySQL read budget and loader pool.
+    origin-qps: 20
+    # Maintenance identities and connection addresses belong in the ignored application.yml.
+    hotkey:
+      enabled: true
+      app-name: "${xyqg.runtime.hotkey-app-name:xyqg-core}"
+      hot-ttl-millis: 60000
+
+# Physical connection stays in application.yml; logical order routing uses this same database.
+orders:
+  monthly:
+    precreate-months: 1
+    maintenance-millis: 60000
+    sql-show: false
+
+# Each simultaneously running instance must use a different node pair.
+id-generator:
+  prefix: "${xyqg.runtime.snowflake-prefix:xyqg-core:snowflake}"
+  data-center-id: 0
+  worker-id: 1
+  lease-millis: 30000
+  renew-millis: 5000
+  safety-millis: 5000
